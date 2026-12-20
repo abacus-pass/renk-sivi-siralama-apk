@@ -1,0 +1,79 @@
+name: Android APK Derle (Capacitor + AdMob)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Kodu indir
+        uses: actions/checkout@v4
+
+      - name: Node.js 20 kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Java 17 (Temurin) kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Android SDK kur
+        uses: android-actions/setup-android@v3
+
+      - name: Paketleri yükle
+        run: npm install
+
+      - name: Oyun dosyasını www/index.html olarak hazırla
+        run: |
+          mkdir -p www
+          if [ ! -f "www/index.html" ] && [ -f "index_html.txt" ]; then
+            cp index_html.txt www/index.html
+          fi
+
+      - name: Android klasörünü oluştur (yoksa)
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+
+      - name: AdMob APPLICATION_ID ekle (çökmeyi önler)
+        run: |
+          python3 - << 'PY'
+          import pathlib
+          manifest = pathlib.Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text(encoding="utf-8")
+          meta = (
+              '        <meta-data\n'
+              '            android:name="com.google.android.gms.ads.APPLICATION_ID"\n'
+              '            android:value="ca-app-pub-3940256099942544~3347511713" />\n'
+          )
+          if "com.google.android.gms.ads.APPLICATION_ID" not in text:
+              text = text.replace("</application>", meta + "    </application>", 1)
+              manifest.write_text(text, encoding="utf-8")
+              print("AdMob test APPLICATION_ID eklendi.")
+          else:
+              print("AdMob APPLICATION_ID zaten mevcut.")
+          PY
+
+      - name: Web dosyalarını Android projesine eşitle
+        run: npx cap sync android
+
+      - name: Debug APK derle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: APK dosyasını çıktı olarak yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: renk-sivi-siralama-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
